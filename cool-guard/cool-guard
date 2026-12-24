@@ -11,11 +11,13 @@ STEP_DOWN=10; STEP_UP=5; FLOOR=35
 # Profil per sumber daya. Baterai: batas daya lebih rendah agar tarikan daya tidak melonjak saat beban tinggi
 # (lonjakan arus juga membebani baterai aus). PL2 membatasi puncak jangka pendek, PL1 beban berkelanjutan.
 CEIL_AC=${CEIL_AC:-70};   PL1_AC=${PL1_AC:-12};  PL2_AC=${PL2_AC:-18}
-CEIL_BAT=${CEIL_BAT:-55}; PL1_BAT=${PL1_BAT:-8}; PL2_BAT=${PL2_BAT:-10}
+CEIL_BAT=${CEIL_BAT:-60}; PL1_BAT=${PL1_BAT:-12}; PL2_BAT=${PL2_BAT:-18}
 POLL=${POLL:-2}
 # Pengendali daya (hanya di baterai): tahan daya TOTAL laptop di BAT_W_MIN..BAT_W_MAX watt dengan menurunkan frekuensi CPU
-# (bukan menghentikan thread, jadi suara/video tidak putus). Lantai PFLOOR menjaga laptop tetap bisa dipakai. BAT_W_MAX=0 -> mati.
-BAT_W_MAX=${BAT_W_MAX:-8.6}; BAT_W_MIN=${BAT_W_MIN:-8.0}; PFLOOR=${PFLOOR:-40}; FLOOR_N=${FLOOR_N:-30}; HOLD_N=${HOLD_N:-100}; floorn=0; hold=0
+# (bukan menghentikan thread, jadi suara/video tidak putus). BAT_W_MAX=0 (bawaan) -> mati. OPSIONAL: di laptop uji,
+# max_perf_pct=40 berarti 800 MHz dan menyebabkan video tersendat, sementara daya hanya turun ~0,5 W (beban utama bukan CPU).
+# Aktifkan hanya bila beban dominan memang CPU, mis. BAT_W_MAX=9 BAT_W_MIN=8 PFLOOR=60.
+BAT_W_MAX=${BAT_W_MAX:-0}; BAT_W_MIN=${BAT_W_MIN:-8.0}; PFLOOR=${PFLOOR:-60}; FLOOR_N=${FLOOR_N:-30}; HOLD_N=${HOLD_N:-100}; floorn=0; hold=0
 PW=${POWER_PATH:-/sys/class/power_supply/BAT0/power_now}
 
 PS=/sys/devices/system/cpu/intel_pstate/max_perf_pct
