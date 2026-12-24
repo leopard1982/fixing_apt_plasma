@@ -10,7 +10,7 @@ Debian 13 + KDE Plasma 6（X11）向けのスクリプト集です。`apt upgrad
 | フォルダ | 実行ユーザー | 役割 |
 |---|---|---|
 | `apt-hook/` | root（apt フック） | dpkg のトランザクションごとに、変更されたパッケージを `/var/lib/post-apt-optimize/changed` に記録し、journal を 300 MB に縮小して、トリガーとして `last` を書き込みます。apt を失敗させることはありません。 |
-| `user/` | ユーザー（`systemd --user`） | `post-apt-optimize.path` が `last` を監視し、45 秒後に `post-apt-optimize` がアイコン/メニューのキャッシュを更新します。CPU ≥ 40% または RAM ≥ 900 MB の場合**のみ** plasmashell を再起動します。CPU/IO の優先度は最低です。 |
+| `user/` | ユーザー（`systemd --user`） | `post-apt-optimize.path` が `last` を監視し、45 秒後に `post-apt-optimize` が plasmashell を 5 分間監視します（dpkg の後、KDE は不定のタイミングで sycoca を再構築します）。RAM が 250 MB 以上増えるか 900 MB に達する、または CPU が 2 回連続で 40% 以上の場合に、**1 回だけ再起動**します。CPU/IO の優先度は最低です。 |
 | `cool-guard/` | root（サービス） | RAPL の電力上限（PL1 12 W / PL2 18 W）を設定し、CPU 温度が 68 °C 以上で `max_perf_pct` を段階的に下げ、58 °C 以下で再び上げます。上限は 85%（AC）/ 60%（バッテリー）。 |
 | `diagnostics/` | ユーザー | plasmashell の RSS を計測するスクリプト：アイドル時サンプラー、更新手順の個別テスト、アイコン/sycoca テスト。 |
 
@@ -44,10 +44,14 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - テスト機（i3-1115G4）では、TLP を 85% に設定していても `max_perf_pct` は 100 のまま、RAPL PL1 は 200 W でした。
   `cool-guard` はこの上限を継続的に適用します。
-- アイドル時の `plasmashell` のメモリは安定（数分間で約 358 MB）しています。**急増の原因（2 回再現）：**
-  `kbuildsycoca6 --noincremental` を実行すると、plasmashell のネイティブ（C++）ヒープが 20 秒で約 360 MB から約 920 MB に
-  跳ね上がり、その後も縮みません。`update-desktop-database` 単独や `gtk-update-icon-cache` 単独では起きません
-  （それぞれ +2 MB / +0 MB）。以前の `post-apt-optimize`（および従来の `plasma-refresh`）はこのコマンドを自分で実行していたため、
-  「修正」自体が肥大化の原因でした。このコマンドは削除しました。sycoca は必要なときに KDE が自動で再構築します。
-  条件付き再起動（CPU ≥ 40% または RAM ≥ 900 MB）は安全網として残しています。
+- アイドル時の `plasmashell` のメモリは安定（数分間で約 358 MB）しています。**急増の原因（繰り返し再現）：**
+  sycoca が変化すると、plasmashell のネイティブ（C++）ヒープが 20 秒で約 360 MB から約 920 MB に跳ね上がり、縮みません：
+  `kbuildsycoca6 --noincremental` → 919 MB、通常の増分 `kbuildsycoca6` → 917 MB。`update-desktop-database` 単独、
+  `gtk-update-icon-cache` 単独、kcache ファイルの削除単独では起きません（それぞれ +2 / +0 / +0 MB）。
+  アロケータ調整（`MALLOC_ARENA_MAX`、`MALLOC_MMAP_THRESHOLD_`、`MALLOC_TRIM_THRESHOLD_`）は**効果なし**（912 MB）で、
+  ヒープの断片化ではありません。見つかった唯一の対処は plasmashell の再起動です。
+- 以前の `post-apt-optimize`（および従来の `plasma-refresh`）はキャッシュ更新と `kbuildsycoca6` を自分で実行していたため、
+  「修正」自体が肥大化の原因でした（10 秒で 358 → 916 MB）。そのブロック全体を削除しました。システムのキャッシュは
+  dpkg のトリガーが更新します。スクリプトは今は監視し、plasmashell が肥大化したときに 1 回だけ再起動します。
+- `kdialog --passivepopup` は無期限にブロックすることがあるため、バックグラウンドかつ `timeout` 付きで実行します。
 - `PL1_W`、`PL2_W`、`HOT`、`COOL` は環境変数、または `cool-guard` を編集して変更できます。

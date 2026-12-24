@@ -10,7 +10,7 @@ plus tools to measure `plasmashell` memory spikes.
 | Folder | Runs as | What it does |
 |---|---|---|
 | `apt-hook/` | root (apt hook) | After every dpkg transaction: records changed packages to `/var/lib/post-apt-optimize/changed`, trims the journal to 300 MB, then writes `last` as the trigger. Never makes apt fail. |
-| `user/` | user (`systemd --user`) | `post-apt-optimize.path` watches `last`; 45 s later `post-apt-optimize` refreshes icon/menu caches and **restarts plasmashell only if** CPU ≥ 40% or RAM ≥ 900 MB. Lowest CPU/IO priority. |
+| `user/` | user (`systemd --user`) | `post-apt-optimize.path` watches `last`; 45 s later `post-apt-optimize` watches plasmashell for 5 minutes (KDE rebuilds sycoca at an unpredictable moment after dpkg) and **restarts it once** if RAM grows ≥ 250 MB or reaches 900 MB, or CPU stays ≥ 40% for two checks. Lowest CPU/IO priority. |
 | `cool-guard/` | root (service) | Applies a RAPL power cap (PL1 12 W / PL2 18 W) and lowers `max_perf_pct` step by step when CPU temperature ≥ 68 °C, raising it again at ≤ 58 °C. Ceiling 85% (AC) / 60% (battery). |
 | `diagnostics/` | user | Scripts that measure plasmashell RSS: idle sampler, step-by-step refresh test, icon/sycoca test. |
 
@@ -44,10 +44,14 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - On the test laptop (i3-1115G4), `max_perf_pct` stayed at 100 and RAPL PL1 was 200 W even though TLP was configured for 85%;
   `cool-guard` enforces that limit continuously.
-- Idle `plasmashell` memory is stable (~358 MB over several minutes). **Root cause of the spike, reproduced twice:**
-  running `kbuildsycoca6 --noincremental` makes plasmashell's native (C++) heap jump from ~360 MB to ~920 MB within 20 s,
-  and it never shrinks. `update-desktop-database` alone and `gtk-update-icon-cache` alone do not (+2 MB / +0 MB).
-  The earlier versions of `post-apt-optimize` (and the classic `plasma-refresh` helper) ran that command themselves, so the
-  "fix" caused the bloat. It has been removed; KDE rebuilds sycoca on its own when needed. The conditional restart
-  (CPU ≥ 40% or RAM ≥ 900 MB) stays as a safety net.
+- Idle `plasmashell` memory is stable (~358 MB over several minutes). **Root cause of the spike, reproduced repeatedly:**
+  any sycoca change makes plasmashell's native (C++) heap jump from ~360 MB to ~920 MB within 20 s and it never shrinks:
+  `kbuildsycoca6 --noincremental` → 919 MB, plain incremental `kbuildsycoca6` → 917 MB. `update-desktop-database`,
+  `gtk-update-icon-cache` and deleting the kcache files do not do it on their own (+2 / +0 / +0 MB).
+  Allocator tuning (`MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`) does **not** help (912 MB), so it is not
+  heap fragmentation; the only cure found is restarting plasmashell.
+- Earlier versions of `post-apt-optimize` (and the classic `plasma-refresh` helper) refreshed caches and ran `kbuildsycoca6`
+  themselves, so the "fix" caused the bloat (358 → 916 MB in 10 s). That whole block was removed; dpkg triggers already refresh
+  system caches. The script now only watches and restarts once when plasmashell has bloated.
+- `kdialog --passivepopup` can block indefinitely; the script runs it in the background under `timeout`.
 - `PL1_W`, `PL2_W`, `HOT` and `COOL` can be changed through environment variables or by editing `cool-guard`.

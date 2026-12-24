@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Optimisasi desktop otomatis setelah apt upgrade (dipicu post-apt-optimize.path).
+# Setelah apt upgrade (dipicu post-apt-optimize.path): pantau plasmashell dan restart SEKALI bila membengkak.
 # Berjalan sebagai user, prioritas terendah. Log: ~/.cache/post-apt-optimize.log
-D=/var/lib/post-apt-optimize
+D=${STATE_DIR:-/var/lib/post-apt-optimize}
 LOG="$HOME/.cache/post-apt-optimize.log"
 CPU_MAX=${CPU_MAX:-40}; RSS_MAX_MB=${RSS_MAX_MB:-900}
 exec >>"$LOG" 2>&1
@@ -9,26 +9,30 @@ echo "=== $(date '+%F %T') ==="
 changed=$(cat "$D/changed" 2>/dev/null); n=$(printf '%s\n' "$changed" | grep -c .)
 echo "paket berubah: $n"
 
-# 1) cache ikon + menu (Discord, Chrome, dll. sering meninggalkan ikon basi)
-for d in "$HOME/.local/share/icons/"*/ /usr/share/icons/hicolor/; do
-  [ -f "$d/index.theme" ] && gtk-update-icon-cache -q -f "$d" 2>/dev/null
-done
-update-desktop-database "$HOME/.local/share/applications" 2>/dev/null
-# JANGAN jalankan "kbuildsycoca6 --noincremental" di sini: terukur membuat heap plasmashell
-# melonjak ~360 -> ~920 MB dalam 20 detik dan tidak turun lagi. KDE membangun ulang sycoca sendiri bila perlu.
-rm -f "$HOME/.cache/icon-cache.kcache" "$HOME/.cache/plasma_theme_"*.kcache
+# 1) (dihapus) Penyegaran cache ikon/menu/kcache TIDAK diperlukan: trigger dpkg sudah memperbarui cache sistem,
+#    dan di laptop uji gabungan langkah-langkah itu membuat RAM plasmashell naik ~360 -> ~920 MB dalam 10 detik.
 
-# 2) plasmashell: restart HANYA bila macet (setelah upgrade beban sudah reda)
-sleep 20   # biarkan lonjakan sesaat akibat rebuild cache mereda dulu
-pid=$(pgrep -xo plasmashell)
-if [ -n "$pid" ]; then
-  cpu=$(top -b -n2 -d 3 -p "$pid" | awk '/plasmashell/ {c=$9} END {printf "%d", c}')
-  rss=$(( $(ps -o rss= -p "$pid") / 1024 ))
-  echo "plasmashell CPU ${cpu}% RAM ${rss}MB"
-  if [ "$cpu" -ge "$CPU_MAX" ] || [ "$rss" -ge "$RSS_MAX_MB" ]; then
-    echo "-> restart plasmashell"; systemctl --user restart plasma-plasmashell.service
+# 2) Pantau plasmashell sampai KDE selesai membangun ulang sycoca (dipicu dpkg, waktunya tidak pasti).
+#    Terukur: perubahan sycoca apa pun (bahkan kbuildsycoca6 inkremental) membuat heap plasmashell
+#    naik ~360 -> ~920 MB dan tidak turun lagi. Restart SEKALI bila RAM naik >= GROW_MB, RAM >= RSS_MAX_MB,
+#    atau CPU >= CPU_MAX dua pengecekan berturut-turut. Dipantau WATCH_ROUNDS x 15 detik (default 5 menit).
+GROW_MB=${GROW_MB:-250}; WATCH_ROUNDS=${WATCH_ROUNDS:-20}
+rss_mb() { ps -o rss= -p "$1" 2>/dev/null | awk '{print int($1/1024)}'; }
+pid=$(pgrep -xo plasmashell); base=$(rss_mb "$pid"); hot=0
+echo "plasmashell awal: ${base:-?}MB"
+for i in $(seq 1 "$WATCH_ROUNDS"); do
+  sleep 15
+  pid=$(pgrep -xo plasmashell) || break
+  rss=$(rss_mb "$pid")
+  cpu=$(top -b -n2 -d 2 -p "$pid" | awk '/plasmashell/ {c=$9} END {printf "%d", c}')
+  [ "$cpu" -ge "$CPU_MAX" ] && hot=$((hot+1)) || hot=0
+  if [ $((rss-base)) -ge "$GROW_MB" ] || [ "$rss" -ge "$RSS_MAX_MB" ] || [ "$hot" -ge 2 ]; then
+    echo "putaran $i: RAM ${rss}MB (awal ${base}MB), CPU ${cpu}% -> restart plasmashell"
+    systemctl --user restart plasma-plasmashell.service
+    restarted=1; break
   fi
-fi
+done
+[ -z "$restarted" ] && echo "plasmashell stabil selama pemantauan (akhir: ${rss:-?}MB)"
 
 # 3) opsional: file QML lock screen kustom yang bisa tertimpa upgrade plasma-workspace.
 #    Isi LOCKSCREEN_SRC (folder berisi *.qml kustom) dan LOCKSCREEN_FIX (perintah pasang ulang)
@@ -44,5 +48,6 @@ fi
 if printf '%s\n' "$changed" | grep -qE '^(google-chrome|chromium)'; then
   msg="${msg:+$msg\n}Chrome diperbarui: restart Chrome agar versi baru aktif."
 fi
-[ -n "$msg" ] && { echo -e "$msg"; kdialog --title "Upgrade selesai ($n paket)" --passivepopup "$(echo -e "$msg")" 20; }
+[ -n "$msg" ] && { echo -e "$msg"; timeout 30 kdialog --title "Upgrade selesai ($n paket)" --passivepopup "$(echo -e "$msg")" 20 </dev/null >/dev/null 2>&1 \
+    & }   # di latar belakang + timeout: kdialog pernah menahan skrip tanpa batas
 echo "selesai"

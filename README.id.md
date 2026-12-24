@@ -10,7 +10,7 @@ setelah `apt upgrade`, plus alat ukur untuk menelusuri lonjakan memori `plasmash
 | Folder | Jalan sebagai | Fungsi |
 |---|---|---|
 | `apt-hook/` | root (hook apt) | Setelah setiap transaksi dpkg: mencatat paket yang berubah ke `/var/lib/post-apt-optimize/changed`, memangkas journal ke 300 MB, lalu menulis `last` sebagai pemicu. Tidak pernah menggagalkan apt. |
-| `user/` | user (`systemd --user`) | `post-apt-optimize.path` memantau `last`; 45 detik kemudian `post-apt-optimize` menyegarkan cache ikon/menu, dan **me-restart plasmashell hanya jika** CPU ≥ 40% atau RAM ≥ 900 MB. Prioritas CPU/IO terendah. |
+| `user/` | user (`systemd --user`) | `post-apt-optimize.path` memantau `last`; 45 detik kemudian `post-apt-optimize` memantau plasmashell selama 5 menit (KDE membangun ulang sycoca di waktu yang tak pasti setelah dpkg) dan **me-restart-nya sekali** bila RAM naik ≥ 250 MB atau mencapai 900 MB, atau CPU ≥ 40% pada dua pengecekan berturut-turut. Prioritas CPU/IO terendah. |
 | `cool-guard/` | root (service) | Memasang batas daya RAPL (PL1 12 W / PL2 18 W) dan menurunkan `max_perf_pct` bertahap saat suhu CPU ≥ 68 °C, menaikkannya lagi di ≤ 58 °C. Plafon 85% (AC) / 60% (baterai). |
 | `diagnostics/` | user | Skrip pengukur RSS plasmashell: sampler idle, uji langkah refresh satu per satu, uji cache ikon/sycoca. |
 
@@ -44,10 +44,14 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - Pada laptop uji (i3-1115G4), `max_perf_pct` tetap 100 dan RAPL PL1 bernilai 200 W meski TLP dikonfigurasi 85%;
   `cool-guard` menegakkan batas itu terus-menerus.
-- Memori `plasmashell` idle stabil (~358 MB selama beberapa menit). **Penyebab lonjakan, terbukti dua kali:**
-  menjalankan `kbuildsycoca6 --noincremental` membuat heap native (C++) plasmashell melonjak dari ~360 MB ke ~920 MB
-  dalam 20 detik dan tidak pernah turun lagi. `update-desktop-database` sendirian dan `gtk-update-icon-cache` sendirian
-  tidak melakukannya (+2 MB / +0 MB). Versi awal `post-apt-optimize` (dan helper klasik `plasma-refresh`) menjalankan
-  perintah itu sendiri, jadi "perbaikan"-nya justru penyebab bengkaknya. Perintah itu sudah dibuang; KDE membangun ulang
-  sycoca sendiri bila perlu. Restart bersyarat (CPU ≥ 40% atau RAM ≥ 900 MB) tetap ada sebagai jaring pengaman.
+- Memori `plasmashell` idle stabil (~358 MB selama beberapa menit). **Penyebab lonjakan, terbukti berulang:**
+  perubahan sycoca apa pun membuat heap native (C++) plasmashell melonjak dari ~360 MB ke ~920 MB dalam 20 detik dan tidak
+  pernah turun: `kbuildsycoca6 --noincremental` → 919 MB, `kbuildsycoca6` inkremental biasa → 917 MB. `update-desktop-database`,
+  `gtk-update-icon-cache`, dan menghapus file kcache tidak melakukannya sendirian (+2 / +0 / +0 MB).
+  Penyetelan alokator (`MALLOC_ARENA_MAX`, `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`) **tidak** membantu (912 MB), jadi
+  bukan fragmentasi heap; satu-satunya obat yang ditemukan adalah me-restart plasmashell.
+- Versi awal `post-apt-optimize` (dan helper klasik `plasma-refresh`) menyegarkan cache dan menjalankan `kbuildsycoca6` sendiri,
+  jadi "perbaikan"-nya justru penyebab bengkaknya (358 → 916 MB dalam 10 detik). Seluruh blok itu dibuang; trigger dpkg sudah
+  memperbarui cache sistem. Skrip sekarang hanya memantau dan me-restart sekali bila plasmashell membengkak.
+- `kdialog --passivepopup` bisa menahan tanpa batas; skrip menjalankannya di latar belakang dengan `timeout`.
 - `PL1_W`, `PL2_W`, `HOT`, dan `COOL` dapat diubah lewat variabel lingkungan atau dengan mengedit `cool-guard`.
