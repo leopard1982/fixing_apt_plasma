@@ -1,36 +1,38 @@
+**English** · [Bahasa Indonesia](README.id.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
+
 # fixing_apt_plasma
 
-Kumpulan skrip untuk Debian 13 + KDE Plasma 6 (X11) agar desktop tetap ringan dan dingin
-setelah `apt upgrade`, plus alat ukur untuk menelusuri lonjakan memori `plasmashell`.
+Scripts for Debian 13 + KDE Plasma 6 (X11) that keep the desktop light and cool after `apt upgrade`,
+plus tools to measure `plasmashell` memory spikes.
 
-## Isi
+## Contents
 
-| Folder | Jalan sebagai | Fungsi |
+| Folder | Runs as | What it does |
 |---|---|---|
-| `apt-hook/` | root (hook apt) | Setelah setiap transaksi dpkg: mencatat paket yang berubah ke `/var/lib/post-apt-optimize/changed`, memangkas journal ke 300 MB, lalu menulis `last` sebagai pemicu. Tidak pernah menggagalkan apt. |
-| `user/` | user (`systemd --user`) | `post-apt-optimize.path` memantau `last`; 45 detik kemudian `post-apt-optimize` menyegarkan cache ikon/menu, dan **me-restart plasmashell hanya jika** CPU ≥ 40% atau RAM ≥ 900 MB. Prioritas CPU/IO terendah. |
-| `cool-guard/` | root (service) | Memasang batas daya RAPL (PL1 12 W / PL2 18 W) dan menurunkan `max_perf_pct` bertahap saat suhu CPU ≥ 68 °C, menaikkannya lagi di ≤ 58 °C. Plafon 85% (AC) / 60% (baterai). |
-| `diagnostics/` | user | Skrip pengukur RSS plasmashell: sampler idle, uji langkah refresh satu per satu, uji cache ikon/sycoca. |
+| `apt-hook/` | root (apt hook) | After every dpkg transaction: records changed packages to `/var/lib/post-apt-optimize/changed`, trims the journal to 300 MB, then writes `last` as the trigger. Never makes apt fail. |
+| `user/` | user (`systemd --user`) | `post-apt-optimize.path` watches `last`; 45 s later `post-apt-optimize` refreshes icon/menu caches and **restarts plasmashell only if** CPU ≥ 40% or RAM ≥ 900 MB. Lowest CPU/IO priority. |
+| `cool-guard/` | root (service) | Applies a RAPL power cap (PL1 12 W / PL2 18 W) and lowers `max_perf_pct` step by step when CPU temperature ≥ 68 °C, raising it again at ≤ 58 °C. Ceiling 85% (AC) / 60% (battery). |
+| `diagnostics/` | user | Scripts that measure plasmashell RSS: idle sampler, step-by-step refresh test, icon/sycoca test. |
 
-## Pasang
-
-```sh
-sudo sh apt-hook/install.sh      # hook apt
-sh user/install-user.sh          # unit user (tanpa sudo)
-sudo sh cool-guard/install.sh    # opsional: pengendali suhu
-```
-
-Opsional, `~/.config/post-apt-optimize.conf` (dibaca skrip user) untuk memberi tahu jika lock screen kustom
-tertimpa upgrade `plasma-workspace`:
+## Install
 
 ```sh
-LOCKSCREEN_SRC="$HOME/path/ke/folder-qml-kustom"
-LOCKSCREEN_FIX="sudo sh ~/path/ke/skrip-pasang-ulang.sh"
+sudo sh apt-hook/install.sh      # apt hook
+sh user/install-user.sh          # user units (no sudo)
+sudo sh cool-guard/install.sh    # optional: temperature controller
 ```
 
-Log: `~/.cache/post-apt-optimize.log`, `journalctl -t cool-guard`.
+Optional `~/.config/post-apt-optimize.conf` (read by the user script) to be notified when a custom lock screen
+is overwritten by a `plasma-workspace` upgrade:
 
-## Copot
+```sh
+LOCKSCREEN_SRC="$HOME/path/to/custom-qml-folder"
+LOCKSCREEN_FIX="sudo sh ~/path/to/reinstall-script.sh"
+```
+
+Logs: `~/.cache/post-apt-optimize.log`, `journalctl -t cool-guard`.
+
+## Uninstall
 
 ```sh
 sudo rm /etc/apt/apt.conf.d/99-post-upgrade-optimize /usr/local/sbin/post-upgrade-optimize
@@ -38,12 +40,12 @@ systemctl --user disable --now post-apt-optimize.path
 sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guard.service /usr/local/sbin/cool-guard
 ```
 
-## Catatan temuan
+## Findings
 
-- Pada laptop uji (i3-1115G4), `max_perf_pct` tetap 100 dan RAPL PL1 bernilai 200 W meski TLP dikonfigurasi 85%;
-  `cool-guard` menegakkan batas itu terus-menerus.
-- Memori `plasmashell` idle stabil (~358 MB selama beberapa menit), lalu pernah melonjak ke 900 MB+ dalam hitungan menit
-  setelah rangkaian refresh cache. Pertumbuhan ada di heap native (C++), bukan heap JS.
-  `update-desktop-database` sendirian **tidak** mengulang lonjakan; penyebab pastinya masih ditelusuri
-  (lihat `diagnostics/`). Karena itu restart plasmashell dibuat bersyarat, bukan otomatis.
-- `PL1_W`, `PL2_W`, `HOT`, `COOL` dapat diubah lewat variabel lingkungan atau dengan mengedit `cool-guard`.
+- On the test laptop (i3-1115G4), `max_perf_pct` stayed at 100 and RAPL PL1 was 200 W even though TLP was configured for 85%;
+  `cool-guard` enforces that limit continuously.
+- Idle `plasmashell` memory is stable (~358 MB over several minutes), but it once jumped to 900 MB+ within minutes
+  after a series of cache refreshes. The growth is in the native (C++) heap, not the JS heap.
+  Neither `update-desktop-database` alone nor `gtk-update-icon-cache` alone reproduced the spike; the exact cause is
+  still under investigation (see `diagnostics/`). That is why the plasmashell restart is conditional, not automatic.
+- `PL1_W`, `PL2_W`, `HOT` and `COOL` can be changed through environment variables or by editing `cool-guard`.
