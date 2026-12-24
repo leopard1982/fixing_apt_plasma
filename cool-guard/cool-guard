@@ -6,7 +6,9 @@
 HOT=${HOT:-68}        # °C: di atas ini, turunkan batas
 COOL=${COOL:-58}      # °C: di bawah ini, naikkan batas lagi
 STEP_DOWN=10; STEP_UP=5; FLOOR=35
-CEIL_AC=85; CEIL_BAT=60
+# Plafon efektif: dengan turbo mati, max_perf_pct baru membatasi CPU di bawah ~70% (turbo_pct=30),
+# jadi 85% tidak berefek (terukur: tetap 3,0 GHz). Plafon AC 70 membuat setiap langkah rem langsung terasa.
+CEIL_AC=70; CEIL_BAT=60
 PL1_W=${PL1_W:-12}; PL2_W=${PL2_W:-18}
 POLL=${POLL:-2}
 

@@ -11,7 +11,7 @@
 |---|---|---|
 | `apt-hook/` | root（apt 钩子） | 每次 dpkg 事务结束后：把变更的软件包记录到 `/var/lib/post-apt-optimize/changed`，将 journal 裁剪到 300 MB，然后写入 `last` 作为触发信号。绝不会导致 apt 失败。 |
 | `user/` | 用户（`systemd --user`） | `post-apt-optimize.path` 监视 `last`；45 秒后 `post-apt-optimize` 对 plasmashell 监视 5 分钟（dpkg 之后 KDE 会在不确定的时刻重建 sycoca），当内存增长 ≥ 250 MB 或达到 900 MB，或 CPU 连续两次检查 ≥ 40% 时，**仅重启一次**。使用最低的 CPU/IO 优先级。 |
-| `cool-guard/` | root（服务） | 设置 RAPL 功耗上限（PL1 12 W / PL2 18 W），当 CPU 温度 ≥ 68 °C 时逐级降低 `max_perf_pct`，≤ 58 °C 时再逐级恢复。上限为 85%（接电）/ 60%（电池）。 |
+| `cool-guard/` | root（服务） | 设置 RAPL 功耗上限（PL1 12 W / PL2 18 W），当 CPU 温度 ≥ 68 °C 时逐级降低 `max_perf_pct`，≤ 58 °C 时再逐级恢复。上限为 70%（接电）/ 60%（电池）。 |
 | `diagnostics/` | 用户 | 测量 plasmashell RSS 的脚本：空闲采样、逐步刷新测试、图标/sycoca 测试。 |
 
 ## 安装
@@ -53,4 +53,7 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   所以“修复”本身造成了膨胀（10 秒内 358 → 916 MB）。整个代码块已被移除；dpkg 触发器本来就会刷新系统缓存。
   脚本现在只负责监视，并在 plasmashell 膨胀时仅重启一次。
 - `kdialog --passivepopup` 可能无限期阻塞；脚本在后台并配合 `timeout` 运行它。
+- 发热测试（4 线程满载，120 秒，接电）：CPU 温度从 45 °C 升至约 61 °C 的平台（峰值 62 °C），频率稳定在约 3.0 GHz，
+  没有降频，并在约 30 秒内回落到 42 °C。`cool-guard` 无需介入（阈值 68 °C）。关闭睿频时，
+  `max_perf_pct` 只在约 70% 以下才会限制 CPU（`turbo_pct` = 30），因此接电时的上限是 70% 而不是 85%；设为 85% 时频率仍保持 3.0 GHz。
 - `PL1_W`、`PL2_W`、`HOT`、`COOL` 可通过环境变量或直接编辑 `cool-guard` 修改。

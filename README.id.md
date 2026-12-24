@@ -11,7 +11,7 @@ setelah `apt upgrade`, plus alat ukur untuk menelusuri lonjakan memori `plasmash
 |---|---|---|
 | `apt-hook/` | root (hook apt) | Setelah setiap transaksi dpkg: mencatat paket yang berubah ke `/var/lib/post-apt-optimize/changed`, memangkas journal ke 300 MB, lalu menulis `last` sebagai pemicu. Tidak pernah menggagalkan apt. |
 | `user/` | user (`systemd --user`) | `post-apt-optimize.path` memantau `last`; 45 detik kemudian `post-apt-optimize` memantau plasmashell selama 5 menit (KDE membangun ulang sycoca di waktu yang tak pasti setelah dpkg) dan **me-restart-nya sekali** bila RAM naik ≥ 250 MB atau mencapai 900 MB, atau CPU ≥ 40% pada dua pengecekan berturut-turut. Prioritas CPU/IO terendah. |
-| `cool-guard/` | root (service) | Memasang batas daya RAPL (PL1 12 W / PL2 18 W) dan menurunkan `max_perf_pct` bertahap saat suhu CPU ≥ 68 °C, menaikkannya lagi di ≤ 58 °C. Plafon 85% (AC) / 60% (baterai). |
+| `cool-guard/` | root (service) | Memasang batas daya RAPL (PL1 12 W / PL2 18 W) dan menurunkan `max_perf_pct` bertahap saat suhu CPU ≥ 68 °C, menaikkannya lagi di ≤ 58 °C. Plafon 70% (AC) / 60% (baterai). |
 | `diagnostics/` | user | Skrip pengukur RSS plasmashell: sampler idle, uji langkah refresh satu per satu, uji cache ikon/sycoca. |
 
 ## Pasang
@@ -54,4 +54,7 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   jadi "perbaikan"-nya justru penyebab bengkaknya (358 → 916 MB dalam 10 detik). Seluruh blok itu dibuang; trigger dpkg sudah
   memperbarui cache sistem. Skrip sekarang hanya memantau dan me-restart sekali bila plasmashell membengkak.
 - `kdialog --passivepopup` bisa menahan tanpa batas; skrip menjalankannya di latar belakang dengan `timeout`.
+- Uji panas (4 thread beban penuh, 120 detik, AC): suhu CPU naik dari 45 °C ke dataran ±61 °C (puncak 62 °C) pada ±3,0 GHz stabil,
+  tanpa throttling, dan turun lagi ke 42 °C dalam ±30 detik. `cool-guard` tidak perlu bertindak (ambang 68 °C). Dengan turbo mati,
+  `max_perf_pct` baru membatasi CPU di bawah ±70% (`turbo_pct` = 30), sehingga plafon di AC adalah 70%, bukan 85%; pada 85% frekuensi tetap 3,0 GHz.
 - `PL1_W`, `PL2_W`, `HOT`, dan `COOL` dapat diubah lewat variabel lingkungan atau dengan mengedit `cool-guard`.

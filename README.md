@@ -11,7 +11,7 @@ plus tools to measure `plasmashell` memory spikes.
 |---|---|---|
 | `apt-hook/` | root (apt hook) | After every dpkg transaction: records changed packages to `/var/lib/post-apt-optimize/changed`, trims the journal to 300 MB, then writes `last` as the trigger. Never makes apt fail. |
 | `user/` | user (`systemd --user`) | `post-apt-optimize.path` watches `last`; 45 s later `post-apt-optimize` watches plasmashell for 5 minutes (KDE rebuilds sycoca at an unpredictable moment after dpkg) and **restarts it once** if RAM grows ≥ 250 MB or reaches 900 MB, or CPU stays ≥ 40% for two checks. Lowest CPU/IO priority. |
-| `cool-guard/` | root (service) | Applies a RAPL power cap (PL1 12 W / PL2 18 W) and lowers `max_perf_pct` step by step when CPU temperature ≥ 68 °C, raising it again at ≤ 58 °C. Ceiling 85% (AC) / 60% (battery). |
+| `cool-guard/` | root (service) | Applies a RAPL power cap (PL1 12 W / PL2 18 W) and lowers `max_perf_pct` step by step when CPU temperature ≥ 68 °C, raising it again at ≤ 58 °C. Ceiling 70% (AC) / 60% (battery). |
 | `diagnostics/` | user | Scripts that measure plasmashell RSS: idle sampler, step-by-step refresh test, icon/sycoca test. |
 
 ## Install
@@ -54,4 +54,7 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   themselves, so the "fix" caused the bloat (358 → 916 MB in 10 s). That whole block was removed; dpkg triggers already refresh
   system caches. The script now only watches and restarts once when plasmashell has bloated.
 - `kdialog --passivepopup` can block indefinitely; the script runs it in the background under `timeout`.
+- Heat test (4 threads at full load, 120 s, AC): CPU temperature rose from 45 °C to a plateau of ~61 °C (peak 62 °C) at a steady ~3.0 GHz,
+  with no throttling, and fell back to 42 °C within ~30 s. `cool-guard` never had to act (threshold 68 °C). With turbo disabled,
+  `max_perf_pct` only limits the CPU below ~70% (`turbo_pct` = 30), so the ceiling on AC is 70%, not 85%; at 85% the frequency stayed at 3.0 GHz.
 - `PL1_W`, `PL2_W`, `HOT` and `COOL` can be changed through environment variables or by editing `cool-guard`.

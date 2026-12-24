@@ -11,7 +11,7 @@ Debian 13 + KDE Plasma 6（X11）向けのスクリプト集です。`apt upgrad
 |---|---|---|
 | `apt-hook/` | root（apt フック） | dpkg のトランザクションごとに、変更されたパッケージを `/var/lib/post-apt-optimize/changed` に記録し、journal を 300 MB に縮小して、トリガーとして `last` を書き込みます。apt を失敗させることはありません。 |
 | `user/` | ユーザー（`systemd --user`） | `post-apt-optimize.path` が `last` を監視し、45 秒後に `post-apt-optimize` が plasmashell を 5 分間監視します（dpkg の後、KDE は不定のタイミングで sycoca を再構築します）。RAM が 250 MB 以上増えるか 900 MB に達する、または CPU が 2 回連続で 40% 以上の場合に、**1 回だけ再起動**します。CPU/IO の優先度は最低です。 |
-| `cool-guard/` | root（サービス） | RAPL の電力上限（PL1 12 W / PL2 18 W）を設定し、CPU 温度が 68 °C 以上で `max_perf_pct` を段階的に下げ、58 °C 以下で再び上げます。上限は 85%（AC）/ 60%（バッテリー）。 |
+| `cool-guard/` | root（サービス） | RAPL の電力上限（PL1 12 W / PL2 18 W）を設定し、CPU 温度が 68 °C 以上で `max_perf_pct` を段階的に下げ、58 °C 以下で再び上げます。上限は 70%（AC）/ 60%（バッテリー）。 |
 | `diagnostics/` | ユーザー | plasmashell の RSS を計測するスクリプト：アイドル時サンプラー、更新手順の個別テスト、アイコン/sycoca テスト。 |
 
 ## インストール
@@ -54,4 +54,7 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   「修正」自体が肥大化の原因でした（10 秒で 358 → 916 MB）。そのブロック全体を削除しました。システムのキャッシュは
   dpkg のトリガーが更新します。スクリプトは今は監視し、plasmashell が肥大化したときに 1 回だけ再起動します。
 - `kdialog --passivepopup` は無期限にブロックすることがあるため、バックグラウンドかつ `timeout` 付きで実行します。
+- 発熱テスト（4 スレッド全負荷、120 秒、AC）：CPU 温度は 45 °C から約 61 °C で頭打ち（最高 62 °C）になり、約 3.0 GHz で安定、
+  スロットリングはなく、約 30 秒で 42 °C に戻りました。`cool-guard` が動く必要はありませんでした（しきい値 68 °C）。ターボ無効時は
+  `max_perf_pct` が約 70% 未満でしか CPU を制限しない（`turbo_pct` = 30）ため、AC の上限は 85% ではなく 70% です。85% では周波数は 3.0 GHz のままでした。
 - `PL1_W`、`PL2_W`、`HOT`、`COOL` は環境変数、または `cool-guard` を編集して変更できます。
