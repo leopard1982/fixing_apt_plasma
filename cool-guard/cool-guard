@@ -13,6 +13,10 @@ STEP_DOWN=10; STEP_UP=5; FLOOR=35
 CEIL_AC=${CEIL_AC:-70};   PL1_AC=${PL1_AC:-12};  PL2_AC=${PL2_AC:-18}
 CEIL_BAT=${CEIL_BAT:-55}; PL1_BAT=${PL1_BAT:-8}; PL2_BAT=${PL2_BAT:-10}
 POLL=${POLL:-2}
+# Pengendali daya (hanya di baterai): tahan daya TOTAL laptop di BAT_W_MIN..BAT_W_MAX watt dengan menurunkan frekuensi CPU
+# (bukan menghentikan thread, jadi suara/video tidak putus). Lantai PFLOOR menjaga laptop tetap bisa dipakai. BAT_W_MAX=0 -> mati.
+BAT_W_MAX=${BAT_W_MAX:-8.6}; BAT_W_MIN=${BAT_W_MIN:-8.0}; PFLOOR=${PFLOOR:-40}; FLOOR_N=${FLOOR_N:-30}; HOLD_N=${HOLD_N:-100}; floorn=0; hold=0
+PW=${POWER_PATH:-/sys/class/power_supply/BAT0/power_now}
 
 PS=/sys/devices/system/cpu/intel_pstate/max_perf_pct
 RAPL=/sys/class/powercap/intel-rapl:0
@@ -38,18 +42,42 @@ apply_profile() {  # tulis batas daya sesuai sumber daya; dipanggil saat berubah
   logger -t cool-guard "profil $src: PL1=${p1}W PL2=${p2}W, plafon $(ceiling)%, turun >${HOT}C, naik <${COOL}C"
   [ "$DRY" = 1 ] && echo "profil $src: PL1=${p1}W PL2=${p2}W plafon $(ceiling)%"
 }
-state=""; cap=$(ceiling); last=-1
+state=""; cap=$(ceiling); last=-1; pcap=$(ceiling); ema=0; n=0
+HIMW=$(awk -v w=$BAT_W_MAX 'BEGIN{print int(w*1000)}'); LOMW=$(awk -v w=$BAT_W_MIN 'BEGIN{print int(w*1000)}')
 while :; do
   if on_ac; then now=ac; else now=bat; fi
-  [ "$now" != "$state" ] && { state=$now; apply_profile; }
+  [ "$now" != "$state" ] && { state=$now; apply_profile; pcap=$(ceiling); ema=0; n=0; }
+  # pengendali daya: rata-rata bergerak daya baterai (mW), keputusan tiap 3 putaran
+  if [ "$now" = bat ] && [ "$HIMW" -gt 0 ]; then
+    cur=$(( $(cat $PW 2>/dev/null || echo 0) / 1000 ))
+    if [ "$cur" -gt 0 ]; then
+      [ "$ema" = 0 ] && ema=$cur || ema=$(( (ema*3 + cur) / 4 )); n=$((n+1))
+      if [ $((n % 3)) = 0 ]; then
+        if [ "$hold" -gt 0 ]; then hold=$((hold-1)); pcap=$(ceiling)     # CPU terbukti bukan penyebab: batas dilepas dulu
+        else
+          if   [ "$ema" -gt $((HIMW+1500)) ]; then pcap=$((pcap-10))
+          elif [ "$ema" -gt "$HIMW" ];        then pcap=$((pcap-5))
+          elif [ "$ema" -lt "$LOMW" ];        then pcap=$((pcap+5)); fi
+          [ $pcap -lt $PFLOOR ] && pcap=$PFLOOR; [ $pcap -gt $(ceiling) ] && pcap=$(ceiling)
+          # sudah di lantai tetapi daya masih di atas target: sumbernya bukan CPU (GPU/layar/dsb.), menekan CPU sia-sia
+          if [ $pcap -le $PFLOOR ] && [ "$ema" -gt "$HIMW" ]; then floorn=$((floorn+1)); else floorn=0; fi
+          if [ $floorn -ge $FLOOR_N ]; then hold=$HOLD_N; floorn=0; pcap=$(ceiling)
+            logger -t cool-guard "daya ${ema}mW tetap di atas target walau CPU di lantai ${PFLOOR}%: penyebabnya bukan CPU, batas dilepas selama $(awk -v h=$HOLD_N -v p=$POLL 'BEGIN{printf "%.0f",h*3*p/60}') menit"
+            [ "$DRY" = 1 ] && echo "LEPAS: CPU bukan penyebab"; fi
+        fi
+        [ "$DRY" = 1 ] && echo "daya ${ema}mW -> batas daya ${pcap}%"
+      fi
+    fi
+  fi
   t=$(( $(cat $T) / 1000 )); c=$(ceiling)
   if   [ "$t" -ge "$HOT"  ]; then cap=$((cap-STEP_DOWN)); [ $cap -lt $FLOOR ] && cap=$FLOOR
   elif [ "$t" -le "$COOL" ]; then cap=$((cap+STEP_UP))
   fi
   [ $cap -gt $c ] && cap=$c
+  eff=$cap; [ "$now" = bat ] && [ "$HIMW" -gt 0 ] && [ $pcap -lt $eff ] && eff=$pcap   # batas paling ketat menang
   # tegakkan nilai sebenarnya: proses lain (mis. TLP saat ganti sumber daya) bisa menimpanya
-  if [ "$cap" != "$last" ] || { [ "$DRY" != 1 ] && [ "$(cat $PS 2>/dev/null)" != "$cap" ]; }; then
-    w $PS $cap; logger -t cool-guard "suhu ${t}C -> batas CPU ${cap}%"; [ "$DRY" = 1 ] && echo "suhu ${t}C -> ${cap}%"; last=$cap
+  if [ "$eff" != "$last" ] || { [ "$DRY" != 1 ] && [ "$(cat $PS 2>/dev/null)" != "$eff" ]; }; then
+    w $PS $eff; logger -t cool-guard "suhu ${t}C daya ${ema}mW -> batas CPU ${eff}%"; [ "$DRY" = 1 ] && echo "suhu ${t}C -> ${eff}%"; last=$eff
   fi
   sleep $POLL &  wait $!
 done
