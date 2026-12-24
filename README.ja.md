@@ -44,8 +44,10 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - テスト機（i3-1115G4）では、TLP を 85% に設定していても `max_perf_pct` は 100 のまま、RAPL PL1 は 200 W でした。
   `cool-guard` はこの上限を継続的に適用します。
-- アイドル時の `plasmashell` のメモリは安定（数分間で約 358 MB）していますが、キャッシュ更新を連続して行った後、
-  数分で 900 MB 以上に急増したことがあります。増加しているのはネイティブ（C++）ヒープで、JS ヒープではありません。
-  `update-desktop-database` 単独でも `gtk-update-icon-cache` 単独でも急増は**再現しませんでした**。正確な原因は調査中です
-  （`diagnostics/` を参照）。そのため plasmashell の再起動は自動ではなく、条件付きにしています。
+- アイドル時の `plasmashell` のメモリは安定（数分間で約 358 MB）しています。**急増の原因（2 回再現）：**
+  `kbuildsycoca6 --noincremental` を実行すると、plasmashell のネイティブ（C++）ヒープが 20 秒で約 360 MB から約 920 MB に
+  跳ね上がり、その後も縮みません。`update-desktop-database` 単独や `gtk-update-icon-cache` 単独では起きません
+  （それぞれ +2 MB / +0 MB）。以前の `post-apt-optimize`（および従来の `plasma-refresh`）はこのコマンドを自分で実行していたため、
+  「修正」自体が肥大化の原因でした。このコマンドは削除しました。sycoca は必要なときに KDE が自動で再構築します。
+  条件付き再起動（CPU ≥ 40% または RAM ≥ 900 MB）は安全網として残しています。
 - `PL1_W`、`PL2_W`、`HOT`、`COOL` は環境変数、または `cool-guard` を編集して変更できます。

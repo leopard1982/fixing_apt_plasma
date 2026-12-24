@@ -44,8 +44,10 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - On the test laptop (i3-1115G4), `max_perf_pct` stayed at 100 and RAPL PL1 was 200 W even though TLP was configured for 85%;
   `cool-guard` enforces that limit continuously.
-- Idle `plasmashell` memory is stable (~358 MB over several minutes), but it once jumped to 900 MB+ within minutes
-  after a series of cache refreshes. The growth is in the native (C++) heap, not the JS heap.
-  Neither `update-desktop-database` alone nor `gtk-update-icon-cache` alone reproduced the spike; the exact cause is
-  still under investigation (see `diagnostics/`). That is why the plasmashell restart is conditional, not automatic.
+- Idle `plasmashell` memory is stable (~358 MB over several minutes). **Root cause of the spike, reproduced twice:**
+  running `kbuildsycoca6 --noincremental` makes plasmashell's native (C++) heap jump from ~360 MB to ~920 MB within 20 s,
+  and it never shrinks. `update-desktop-database` alone and `gtk-update-icon-cache` alone do not (+2 MB / +0 MB).
+  The earlier versions of `post-apt-optimize` (and the classic `plasma-refresh` helper) ran that command themselves, so the
+  "fix" caused the bloat. It has been removed; KDE rebuilds sycoca on its own when needed. The conditional restart
+  (CPU ≥ 40% or RAM ≥ 900 MB) stays as a safety net.
 - `PL1_W`, `PL2_W`, `HOT` and `COOL` can be changed through environment variables or by editing `cool-guard`.

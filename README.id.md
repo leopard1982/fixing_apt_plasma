@@ -44,8 +44,10 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - Pada laptop uji (i3-1115G4), `max_perf_pct` tetap 100 dan RAPL PL1 bernilai 200 W meski TLP dikonfigurasi 85%;
   `cool-guard` menegakkan batas itu terus-menerus.
-- Memori `plasmashell` idle stabil (~358 MB selama beberapa menit), tetapi pernah melonjak ke 900 MB+ dalam hitungan menit
-  setelah rangkaian refresh cache. Pertumbuhan ada di heap native (C++), bukan heap JS.
-  `update-desktop-database` sendirian maupun `gtk-update-icon-cache` sendirian **tidak** mengulang lonjakan; penyebab
-  pastinya masih ditelusuri (lihat `diagnostics/`). Karena itu restart plasmashell dibuat bersyarat, bukan otomatis.
+- Memori `plasmashell` idle stabil (~358 MB selama beberapa menit). **Penyebab lonjakan, terbukti dua kali:**
+  menjalankan `kbuildsycoca6 --noincremental` membuat heap native (C++) plasmashell melonjak dari ~360 MB ke ~920 MB
+  dalam 20 detik dan tidak pernah turun lagi. `update-desktop-database` sendirian dan `gtk-update-icon-cache` sendirian
+  tidak melakukannya (+2 MB / +0 MB). Versi awal `post-apt-optimize` (dan helper klasik `plasma-refresh`) menjalankan
+  perintah itu sendiri, jadi "perbaikan"-nya justru penyebab bengkaknya. Perintah itu sudah dibuang; KDE membangun ulang
+  sycoca sendiri bila perlu. Restart bersyarat (CPU ≥ 40% atau RAM ≥ 900 MB) tetap ada sebagai jaring pengaman.
 - `PL1_W`, `PL2_W`, `HOT`, dan `COOL` dapat diubah lewat variabel lingkungan atau dengan mengedit `cool-guard`.

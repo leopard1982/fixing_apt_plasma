@@ -43,7 +43,9 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
 
 - 在测试笔记本（i3-1115G4）上，即使 TLP 配置为 85%，`max_perf_pct` 仍为 100，RAPL PL1 为 200 W；
   `cool-guard` 会持续强制执行该限制。
-- 空闲时 `plasmashell` 内存稳定（数分钟内约 358 MB），但在一连串缓存刷新之后，曾在几分钟内飙升到 900 MB 以上。
-  增长发生在原生（C++）堆，而不是 JS 堆。单独运行 `update-desktop-database` 或单独运行 `gtk-update-icon-cache`
-  **都没有**复现该飙升；确切原因仍在排查中（见 `diagnostics/`）。因此重启 plasmashell 是有条件的，而不是自动的。
+- 空闲时 `plasmashell` 内存稳定（数分钟内约 358 MB）。**飙升的根本原因（已两次复现）：**
+  运行 `kbuildsycoca6 --noincremental` 会使 plasmashell 的原生（C++）堆在 20 秒内从约 360 MB 跳到约 920 MB，
+  且不会再回落。单独运行 `update-desktop-database` 或 `gtk-update-icon-cache` 不会（分别为 +2 MB / +0 MB）。
+  早期版本的 `post-apt-optimize`（以及经典的 `plasma-refresh` 辅助脚本）自己执行了该命令，所以“修复”本身造成了膨胀。
+  该命令已被移除；KDE 会在需要时自行重建 sycoca。条件式重启（CPU ≥ 40% 或内存 ≥ 900 MB）保留作为保险。
 - `PL1_W`、`PL2_W`、`HOT`、`COOL` 可通过环境变量或直接编辑 `cool-guard` 修改。

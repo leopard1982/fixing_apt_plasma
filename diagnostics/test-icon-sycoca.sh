@@ -1,4 +1,5 @@
 #!/bin/bash
+# PERINGATAN: skrip ini sengaja memicu kbuildsycoca6 --noincremental untuk mereproduksi lonjakan RAM plasmashell (+~560 MB). Jangan dipasang sebagai otomatis.
 rss() { awk '/^Rss:/{print int($2/1024)}' /proc/$(pgrep -xo plasmashell)/smaps_rollup; }
 icons() { for d in $HOME/.local/share/icons/*/; do [ -f "$d/index.theme" ] && gtk-update-icon-cache -q -f "$d"; done; }
 trial() { # label, cmd

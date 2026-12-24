@@ -1,4 +1,5 @@
 #!/bin/bash
+# PERINGATAN: skrip ini sengaja memicu kbuildsycoca6 --noincremental untuk mereproduksi lonjakan RAM plasmashell (+~560 MB). Jangan dipasang sebagai otomatis.
 pid=$(pgrep -xo plasmashell)
 rss() { awk '/^Rss:/{print int($2/1024)}' /proc/$pid/smaps_rollup; }
 t() { # nama, perintah

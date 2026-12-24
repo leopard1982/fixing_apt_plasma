@@ -14,7 +14,8 @@ for d in "$HOME/.local/share/icons/"*/ /usr/share/icons/hicolor/; do
   [ -f "$d/index.theme" ] && gtk-update-icon-cache -q -f "$d" 2>/dev/null
 done
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null
-command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1
+# JANGAN jalankan "kbuildsycoca6 --noincremental" di sini: terukur membuat heap plasmashell
+# melonjak ~360 -> ~920 MB dalam 20 detik dan tidak turun lagi. KDE membangun ulang sycoca sendiri bila perlu.
 rm -f "$HOME/.cache/icon-cache.kcache" "$HOME/.cache/plasma_theme_"*.kcache
 
 # 2) plasmashell: restart HANYA bila macet (setelah upgrade beban sudah reda)
