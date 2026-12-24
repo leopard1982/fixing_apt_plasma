@@ -58,3 +58,8 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   with no throttling, and fell back to 42 °C within ~30 s. `cool-guard` never had to act (threshold 68 °C). With turbo disabled,
   `max_perf_pct` only limits the CPU below ~70% (`turbo_pct` = 30), so the ceiling on AC is 70%, not 85%; at 85% the frequency stayed at 3.0 GHz.
 - `PL1_W`, `PL2_W`, `HOT` and `COOL` can be changed through environment variables or by editing `cool-guard`.
+
+## Battery profile and power target
+
+- On battery `cool-guard` uses PL1 12 W / PL2 18 W and a 60% ceiling (AC: 70%). An optional closed-loop power target (`BAT_W_MAX`, off by default) lowers CPU frequency to hold total draw, and releases itself if the CPU is proven not to be the cause.
+- Measured caveat: with many apps open, capping the CPU to its floor saved only ~0.5 W; check any other frequency limit on your system first (a pre-existing rule pinned 800 MHz at <=50% battery and made power worse).

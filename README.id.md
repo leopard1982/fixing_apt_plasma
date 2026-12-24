@@ -58,3 +58,8 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   tanpa throttling, dan turun lagi ke 42 °C dalam ±30 detik. `cool-guard` tidak perlu bertindak (ambang 68 °C). Dengan turbo mati,
   `max_perf_pct` baru membatasi CPU di bawah ±70% (`turbo_pct` = 30), sehingga plafon di AC adalah 70%, bukan 85%; pada 85% frekuensi tetap 3,0 GHz.
 - `PL1_W`, `PL2_W`, `HOT`, dan `COOL` dapat diubah lewat variabel lingkungan atau dengan mengedit `cool-guard`.
+
+## Profil baterai dan target daya
+
+- Di baterai `cool-guard` memakai PL1 12 W / PL2 18 W dan plafon 60% (AC: 70%). Target daya berumpan balik opsional (`BAT_W_MAX`, mati bawaan) menurunkan frekuensi CPU untuk menahan daya total, dan melepas diri bila CPU terbukti bukan penyebab.
+- Catatan terukur: dengan banyak aplikasi terbuka, menekan CPU ke lantai hanya menghemat ~0,5 W; periksa dulu batas frekuensi lain di sistem Anda (aturan lama mengunci 800 MHz saat baterai <=50% dan justru menambah daya).

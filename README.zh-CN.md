@@ -57,3 +57,8 @@ sudo systemctl disable --now cool-guard && sudo rm /etc/systemd/system/cool-guar
   没有降频，并在约 30 秒内回落到 42 °C。`cool-guard` 无需介入（阈值 68 °C）。关闭睿频时，
   `max_perf_pct` 只在约 70% 以下才会限制 CPU（`turbo_pct` = 30），因此接电时的上限是 70% 而不是 85%；设为 85% 时频率仍保持 3.0 GHz。
 - `PL1_W`、`PL2_W`、`HOT`、`COOL` 可通过环境变量或直接编辑 `cool-guard` 修改。
+
+## 电池配置与功耗目标
+
+- 电池模式下 `cool-guard` 使用 PL1 12 W / PL2 18 W 与 60% 上限（交流电 70%）。可选的闭环功耗目标（`BAT_W_MAX`，默认关闭）通过降低 CPU 频率来限制总功耗；若证明 CPU 不是主因，则自动解除。
+- 实测提示：打开大量应用时，将 CPU 压到下限仅节省约 0.5 W；请先检查系统中其他频率限制（旧规则在电量 <=50% 时锁定 800 MHz，反而增加功耗）。
