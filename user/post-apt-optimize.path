@@ -1,0 +1,6 @@
+[Unit]
+Description=Pantau selesainya transaksi apt/dpkg
+[Path]
+PathChanged=/var/lib/post-apt-optimize/last
+[Install]
+WantedBy=default.target

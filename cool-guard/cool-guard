@@ -1,0 +1,45 @@
+#!/bin/bash
+# cool-guard: jaga laptop tetap dingin saat beban tinggi.
+# - Batas daya jangka panjang (RAPL PL1/PL2) dipasang sungguhan (BIOS: PL1=200W = tanpa batas).
+# - Batas performa CPU (max_perf_pct) turun bertahap saat suhu naik, naik lagi saat dingin.
+# DRY=1 -> hanya cetak keputusan, tidak menulis apa pun.
+HOT=${HOT:-68}        # °C: di atas ini, turunkan batas
+COOL=${COOL:-58}      # °C: di bawah ini, naikkan batas lagi
+STEP_DOWN=10; STEP_UP=5; FLOOR=35
+CEIL_AC=85; CEIL_BAT=60
+PL1_W=${PL1_W:-12}; PL2_W=${PL2_W:-18}
+POLL=${POLL:-2}
+
+PS=/sys/devices/system/cpu/intel_pstate/max_perf_pct
+RAPL=/sys/class/powercap/intel-rapl:0
+AC=/sys/class/power_supply/ADP0/online
+DRY=${DRY:-0}
+w() { [ "$DRY" = 1 ] && echo "[dry] $1 <- $2" || echo "$2" > "$1" 2>/dev/null; }
+
+for h in /sys/class/hwmon/hwmon*; do
+  [ "$(cat $h/name 2>/dev/null)" = coretemp ] && T=$h/temp1_input && break
+done
+[ -r "$T" ] || { echo "sensor coretemp tidak ditemukan" >&2; exit 1; }
+
+orig1=$(cat $RAPL/constraint_0_power_limit_uw); orig2=$(cat $RAPL/constraint_1_power_limit_uw)
+restore() { w $RAPL/constraint_0_power_limit_uw $orig1; w $RAPL/constraint_1_power_limit_uw $orig2
+            w $PS $(ceiling); logger -t cool-guard "berhenti, batas dikembalikan"; exit 0; }
+ceiling() { [ "$(cat $AC 2>/dev/null)" = 1 ] && echo $CEIL_AC || echo $CEIL_BAT; }
+trap restore TERM INT
+
+w $RAPL/constraint_0_power_limit_uw $((PL1_W*1000000))
+w $RAPL/constraint_1_power_limit_uw $((PL2_W*1000000))
+logger -t cool-guard "mulai: PL1=${PL1_W}W PL2=${PL2_W}W, turun >${HOT}C, naik <${COOL}C"
+
+cap=$(ceiling); last=-1
+while :; do
+  t=$(( $(cat $T) / 1000 )); c=$(ceiling)
+  if   [ "$t" -ge "$HOT"  ]; then cap=$((cap-STEP_DOWN)); [ $cap -lt $FLOOR ] && cap=$FLOOR
+  elif [ "$t" -le "$COOL" ]; then cap=$((cap+STEP_UP))
+  fi
+  [ $cap -gt $c ] && cap=$c
+  if [ "$cap" != "$last" ]; then
+    w $PS $cap; logger -t cool-guard "suhu ${t}C -> batas CPU ${cap}%"; [ "$DRY" = 1 ] && echo "suhu ${t}C -> ${cap}%"; last=$cap
+  fi
+  sleep $POLL &  wait $!
+done

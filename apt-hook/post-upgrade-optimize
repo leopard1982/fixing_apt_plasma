@@ -1,0 +1,14 @@
+#!/bin/sh
+# Dipanggil apt/dpkg setelah setiap transaksi paket (DPkg::Post-Invoke), sebagai root.
+# Ringan & tidak boleh menggagalkan apt: hanya mencatat paket yang berubah,
+# merapikan journal, lalu memicu unit user (post-apt-optimize.path).
+D=/var/lib/post-apt-optimize
+mkdir -p "$D"
+since=$(date -r "$D/last" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo '1970-01-01 00:00:00')
+awk -v s="$since" '($1" "$2) > s && ($3=="upgrade" || $3=="install") {print $4}' /var/log/dpkg.log 2>/dev/null | sort -u > "$D/changed"
+journalctl --vacuum-size=300M >/dev/null 2>&1
+chmod 644 "$D/changed"
+date '+%Y-%m-%d %H:%M:%S' > "$D/last"   # ditulis terakhir: ini yang dipantau path unit
+chmod 644 "$D/last"
+echo "[post-upgrade] $(wc -l < "$D/changed") paket berubah; optimisasi desktop dijadwalkan di latar belakang."
+exit 0

@@ -1,0 +1,1 @@
+DPkg::Post-Invoke { "[ -x /usr/local/sbin/post-upgrade-optimize ] && /usr/local/sbin/post-upgrade-optimize || true"; };

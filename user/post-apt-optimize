@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Optimisasi desktop otomatis setelah apt upgrade (dipicu post-apt-optimize.path).
+# Berjalan sebagai user, prioritas terendah. Log: ~/.cache/post-apt-optimize.log
+D=/var/lib/post-apt-optimize
+LOG="$HOME/.cache/post-apt-optimize.log"
+CPU_MAX=${CPU_MAX:-40}; RSS_MAX_MB=${RSS_MAX_MB:-900}
+exec >>"$LOG" 2>&1
+echo "=== $(date '+%F %T') ==="
+changed=$(cat "$D/changed" 2>/dev/null); n=$(printf '%s\n' "$changed" | grep -c .)
+echo "paket berubah: $n"
+
+# 1) cache ikon + menu (Discord, Chrome, dll. sering meninggalkan ikon basi)
+for d in "$HOME/.local/share/icons/"*/ /usr/share/icons/hicolor/; do
+  [ -f "$d/index.theme" ] && gtk-update-icon-cache -q -f "$d" 2>/dev/null
+done
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null
+command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 --noincremental >/dev/null 2>&1
+rm -f "$HOME/.cache/icon-cache.kcache" "$HOME/.cache/plasma_theme_"*.kcache
+
+# 2) plasmashell: restart HANYA bila macet (setelah upgrade beban sudah reda)
+sleep 20   # biarkan lonjakan sesaat akibat rebuild cache mereda dulu
+pid=$(pgrep -xo plasmashell)
+if [ -n "$pid" ]; then
+  cpu=$(top -b -n2 -d 3 -p "$pid" | awk '/plasmashell/ {c=$9} END {printf "%d", c}')
+  rss=$(( $(ps -o rss= -p "$pid") / 1024 ))
+  echo "plasmashell CPU ${cpu}% RAM ${rss}MB"
+  if [ "$cpu" -ge "$CPU_MAX" ] || [ "$rss" -ge "$RSS_MAX_MB" ]; then
+    echo "-> restart plasmashell"; systemctl --user restart plasma-plasmashell.service
+  fi
+fi
+
+# 3) opsional: file QML lock screen kustom yang bisa tertimpa upgrade plasma-workspace.
+#    Isi LOCKSCREEN_SRC (folder berisi *.qml kustom) dan LOCKSCREEN_FIX (perintah pasang ulang)
+#    di ~/.config/post-apt-optimize.conf agar dicek. Kosong = dilewati.
+[ -f "$HOME/.config/post-apt-optimize.conf" ] && . "$HOME/.config/post-apt-optimize.conf"
+msg=""
+if [ -n "$LOCKSCREEN_SRC" ] && printf '%s\n' "$changed" | grep -qE '^(plasma-workspace|sddm|plasma-desktop)'; then
+  L=/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen
+  for f in "$LOCKSCREEN_SRC"/*.qml; do
+    cmp -s "$f" "$L/$(basename "$f")" || { msg="Lock screen kustom tertimpa upgrade. Pasang ulang: ${LOCKSCREEN_FIX:-(lihat dokumentasi Anda)}"; break; }
+  done
+fi
+if printf '%s\n' "$changed" | grep -qE '^(google-chrome|chromium)'; then
+  msg="${msg:+$msg\n}Chrome diperbarui: restart Chrome agar versi baru aktif."
+fi
+[ -n "$msg" ] && { echo -e "$msg"; kdialog --title "Upgrade selesai ($n paket)" --passivepopup "$(echo -e "$msg")" 20; }
+echo "selesai"

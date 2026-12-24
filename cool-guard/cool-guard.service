@@ -1,0 +1,9 @@
+[Unit]
+Description=cool-guard: jaga suhu laptop saat beban tinggi
+After=tlp.service
+[Service]
+ExecStart=/usr/local/sbin/cool-guard
+Restart=on-failure
+Nice=-5
+[Install]
+WantedBy=multi-user.target

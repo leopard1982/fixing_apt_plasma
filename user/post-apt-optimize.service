@@ -1,0 +1,9 @@
+[Unit]
+Description=Optimisasi desktop setelah apt upgrade
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+CPUWeight=10
+ExecStartPre=/bin/sleep 45
+ExecStart=%h/.local/bin/post-apt-optimize
