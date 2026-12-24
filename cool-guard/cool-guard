@@ -2,19 +2,21 @@
 # cool-guard: jaga laptop tetap dingin saat beban tinggi.
 # - Batas daya jangka panjang (RAPL PL1/PL2) dipasang sungguhan (BIOS: PL1=200W = tanpa batas).
 # - Batas performa CPU (max_perf_pct) turun bertahap saat suhu naik, naik lagi saat dingin.
-# DRY=1 -> hanya cetak keputusan, tidak menulis apa pun.
+# DRY=1 -> hanya cetak keputusan, tidak menulis apa pun. AC_PATH=berkas -> simulasi sumber daya (untuk uji).
 HOT=${HOT:-68}        # °C: di atas ini, turunkan batas
 COOL=${COOL:-58}      # °C: di bawah ini, naikkan batas lagi
 STEP_DOWN=10; STEP_UP=5; FLOOR=35
 # Plafon efektif: dengan turbo mati, max_perf_pct baru membatasi CPU di bawah ~70% (turbo_pct=30),
 # jadi 85% tidak berefek (terukur: tetap 3,0 GHz). Plafon AC 70 membuat setiap langkah rem langsung terasa.
-CEIL_AC=70; CEIL_BAT=60
-PL1_W=${PL1_W:-12}; PL2_W=${PL2_W:-18}
+# Profil per sumber daya. Baterai: batas daya lebih rendah agar tarikan daya tidak melonjak saat beban tinggi
+# (lonjakan arus juga membebani baterai aus). PL2 membatasi puncak jangka pendek, PL1 beban berkelanjutan.
+CEIL_AC=${CEIL_AC:-70};   PL1_AC=${PL1_AC:-12};  PL2_AC=${PL2_AC:-18}
+CEIL_BAT=${CEIL_BAT:-55}; PL1_BAT=${PL1_BAT:-8}; PL2_BAT=${PL2_BAT:-10}
 POLL=${POLL:-2}
 
 PS=/sys/devices/system/cpu/intel_pstate/max_perf_pct
 RAPL=/sys/class/powercap/intel-rapl:0
-AC=/sys/class/power_supply/ADP0/online
+AC=${AC_PATH:-/sys/class/power_supply/ADP0/online}
 DRY=${DRY:-0}
 w() { [ "$DRY" = 1 ] && echo "[dry] $1 <- $2" || echo "$2" > "$1" 2>/dev/null; }
 
@@ -29,18 +31,24 @@ restore() { w $RAPL/constraint_0_power_limit_uw $orig1; w $RAPL/constraint_1_pow
 ceiling() { [ "$(cat $AC 2>/dev/null)" = 1 ] && echo $CEIL_AC || echo $CEIL_BAT; }
 trap restore TERM INT
 
-w $RAPL/constraint_0_power_limit_uw $((PL1_W*1000000))
-w $RAPL/constraint_1_power_limit_uw $((PL2_W*1000000))
-logger -t cool-guard "mulai: PL1=${PL1_W}W PL2=${PL2_W}W, turun >${HOT}C, naik <${COOL}C"
-
-cap=$(ceiling); last=-1
+on_ac() { [ "$(cat $AC 2>/dev/null)" = 1 ]; }
+apply_profile() {  # tulis batas daya sesuai sumber daya; dipanggil saat berubah
+  if on_ac; then p1=$PL1_AC; p2=$PL2_AC; src=AC; else p1=$PL1_BAT; p2=$PL2_BAT; src=baterai; fi
+  w $RAPL/constraint_0_power_limit_uw $((p1*1000000)); w $RAPL/constraint_1_power_limit_uw $((p2*1000000))
+  logger -t cool-guard "profil $src: PL1=${p1}W PL2=${p2}W, plafon $(ceiling)%, turun >${HOT}C, naik <${COOL}C"
+  [ "$DRY" = 1 ] && echo "profil $src: PL1=${p1}W PL2=${p2}W plafon $(ceiling)%"
+}
+state=""; cap=$(ceiling); last=-1
 while :; do
+  if on_ac; then now=ac; else now=bat; fi
+  [ "$now" != "$state" ] && { state=$now; apply_profile; }
   t=$(( $(cat $T) / 1000 )); c=$(ceiling)
   if   [ "$t" -ge "$HOT"  ]; then cap=$((cap-STEP_DOWN)); [ $cap -lt $FLOOR ] && cap=$FLOOR
   elif [ "$t" -le "$COOL" ]; then cap=$((cap+STEP_UP))
   fi
   [ $cap -gt $c ] && cap=$c
-  if [ "$cap" != "$last" ]; then
+  # tegakkan nilai sebenarnya: proses lain (mis. TLP saat ganti sumber daya) bisa menimpanya
+  if [ "$cap" != "$last" ] || { [ "$DRY" != 1 ] && [ "$(cat $PS 2>/dev/null)" != "$cap" ]; }; then
     w $PS $cap; logger -t cool-guard "suhu ${t}C -> batas CPU ${cap}%"; [ "$DRY" = 1 ] && echo "suhu ${t}C -> ${cap}%"; last=$cap
   fi
   sleep $POLL &  wait $!
